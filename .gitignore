@@ -79,3 +79,9 @@ logs/
 
 # Telegram session files (если используете telethon)
 *.session
+
+# Настройки бота (ID кента и конфиги — не для GitHub)
+config.json
+
+# Локальный мусор
+.git.stub/
