@@ -124,12 +124,17 @@ def error_hint(status_code: int) -> str:
     }.get(status_code, f"OpenRouter вернул ошибку {status_code}")
 
 
+async def on_error(update, context):
+    """Ловим необработанные ошибки — чтобы бот не падал молча."""
+    logger.error("Ошибка обработки апдейта: %s", context.error, exc_info=context.error)
+
+
 # ================= КОМАНДЫ =================
 async def cmd_model(update, context):
     """Задаёт модель OpenRouter: /model <id> или показывает текущую."""
     cfg = get_chat_cfg(context, update.effective_chat.id)
     if not context.args:
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             f"Текущая модель:\n{cfg['model']}\n\n"
             "Менять так: /model google/gemini-2.0-flash-exp:free\n"
             "ID моделей смотреть тут: https://openrouter.ai/models",
@@ -137,22 +142,22 @@ async def cmd_model(update, context):
         return
     cfg["model"] = context.args[0].strip()
     persist(context)
-    await update.message.reply_text(f"Записал модель: {cfg['model']}")
+    await update.effective_message.reply_text(f"Записал модель: {cfg['model']}")
 
 
 async def cmd_target(update, context):
     """Выбирает кента: /target <user_id> или реплаем на его сообщение."""
     cfg = get_chat_cfg(context, update.effective_chat.id)
-    reply = update.message.reply_to_message
+    reply = update.effective_message.reply_to_message
 
     if not context.args:
         if cfg["target_id"]:
-            await update.message.reply_text(
+            await update.effective_message.reply_text(
                 f"Сейчас под раздачей: id {cfg['target_id']}\n"
                 "Снять: /target off"
             )
         else:
-            await update.message.reply_text(
+            await update.effective_message.reply_text(
                 "Кент не выбран. Реплай на его сообщение командой /target "
                 "или напиши /target <user_id>"
             )
@@ -162,7 +167,7 @@ async def cmd_target(update, context):
     if arg in ("off", "выкл", "стоп"):
         cfg["target_id"] = None
         persist(context)
-        await update.message.reply_text("Кент отпущен, стебать больше никого не буду.")
+        await update.effective_message.reply_text("Кент отпущен, стебать больше никого не буду.")
         return
 
     if reply and reply.from_user and not reply.from_user.is_bot:
@@ -170,14 +175,14 @@ async def cmd_target(update, context):
     elif arg.isdigit():
         cfg["target_id"] = int(arg)
     else:
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             "Не понял. Реплай на сообщение кента командой /target, "
             "либо /target <user_id>, либо /target off"
         )
         return
 
     persist(context)
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         f"Цель захвачена: id {cfg['target_id']}. Теперь каждое его сообщение получит подкол."
     )
 
@@ -186,7 +191,7 @@ async def cmd_prompt(update, context):
     """Меняет промт бота: /prompt <текст>, сброс: /prompt reset."""
     cfg = get_chat_cfg(context, update.effective_chat.id)
     if not context.args:
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             f"Текущий промт:\n\n{cfg['prompt']}\n\n"
             "Сменить: /prompt <новый промт>\n"
             "Сбросить на дефолт: /prompt reset"
@@ -196,10 +201,10 @@ async def cmd_prompt(update, context):
     text = " ".join(context.args)
     if text.lower() == "reset":
         cfg["prompt"] = DEFAULT_PROMPT
-        await update.message.reply_text("Промт сброшен на дефолт.")
+        await update.effective_message.reply_text("Промт сброшен на дефолт.")
     else:
         cfg["prompt"] = text
-        await update.message.reply_text("Промт обновлён.")
+        await update.effective_message.reply_text("Промт обновлён.")
     persist(context)
 
 
@@ -209,7 +214,7 @@ async def cmd_status(update, context):
     target = f"id {cfg['target_id']}" if cfg["target_id"] else "не выбран"
     key_state = "задан" if OPENROUTER_API_KEY else "НЕ задан (см. .env)"
     proxy_state = PROXY_URL or "нет (напрямую)"
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         f"🎯 Кент: {target}\n"
         f"🧠 Модель: {cfg['model']}\n"
         f"🔑 OPENROUTER_API_KEY: {key_state}\n"
@@ -221,7 +226,9 @@ async def cmd_status(update, context):
 # ================= ГЛАВНАЯ ЛОГИКА =================
 async def roast_handler(update, context):
     """Каждое сообщение кента улетает в модель и возвращается подколом."""
-    message = update.message
+    message = update.effective_message
+    if message is None or not message.text:
+        return  # не текстовый апдейт (правка сообщения, медиа и т.п.)
     cfg = get_chat_cfg(context, message.chat.id)
 
     if cfg["target_id"] is None or message.from_user.id != cfg["target_id"]:
@@ -296,6 +303,7 @@ def main():
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, roast_handler)
     )
+    application.add_error_handler(on_error)
 
     print("🐷 Пиздаблятор 2.0 готов стебать кента", flush=True)
     print("Команды: /target — выбрать кента, /model — модель OpenRouter,")
