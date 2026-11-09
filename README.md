@@ -23,6 +23,9 @@ pip install -r requirements.txt
 ```env
 BOT_TOKEN=токен_от_BotFather
 OPENROUTER_API_KEY=sk-or-v1-...клю4_из_https://openrouter.ai/keys
+# Опционально: прокси, если Telegram/OpenRouter недоступны напрямую.
+# 10808 — обычно SOCKS5 у v2rayN/xray, 10809 — HTTP:
+PROXY_URL=socks5://127.0.0.1:10808
 ```
 
 3. Запуск:

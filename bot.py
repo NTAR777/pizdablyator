@@ -41,6 +41,11 @@ logger = logging.getLogger("pizdablyator")
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TOKEN")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
+# Прокси, если Telegram/OpenRouter недоступны напрямую.
+# Пример: socks5://127.0.0.1:10808 (порт SOCKS5 у v2rayN/xray) или http://127.0.0.1:10809
+# Пусто = работать напрямую, без прокси.
+PROXY_URL = os.getenv("PROXY_URL")
+
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 CONFIG_FILE = Path("config.json")
 
@@ -102,7 +107,7 @@ async def ask_openrouter(model: str, prompt: str, user_name: str, text: str) -> 
         "max_tokens": 300,
         "temperature": 1.0,
     }
-    async with httpx.AsyncClient(timeout=60) as client:
+    async with httpx.AsyncClient(timeout=60, proxy=PROXY_URL or None) as client:
         response = await client.post(OPENROUTER_URL, headers=headers, json=payload)
         response.raise_for_status()
         data = response.json()
@@ -203,10 +208,12 @@ async def cmd_status(update, context):
     cfg = get_chat_cfg(context, update.effective_chat.id)
     target = f"id {cfg['target_id']}" if cfg["target_id"] else "не выбран"
     key_state = "задан" if OPENROUTER_API_KEY else "НЕ задан (см. .env)"
+    proxy_state = PROXY_URL or "нет (напрямую)"
     await update.message.reply_text(
         f"🎯 Кент: {target}\n"
         f"🧠 Модель: {cfg['model']}\n"
-        f"🔑 OPENROUTER_API_KEY: {key_state}\n\n"
+        f"🔑 OPENROUTER_API_KEY: {key_state}\n"
+        f"🛰 Прокси: {proxy_state}\n\n"
         f"Промт:\n{cfg['prompt']}"
     )
 
@@ -259,7 +266,12 @@ def main():
         print("⚠️  OPENROUTER_API_KEY не задан — рофлов не будет.")
         print("   Добавь в .env: OPENROUTER_API_KEY=sk-or-v1-...")
 
-    application = Application.builder().token(BOT_TOKEN).build()
+    builder = Application.builder().token(BOT_TOKEN)
+    if PROXY_URL:
+        # Прокси для Telegram API: и для getUpdates, и для обычных запросов
+        builder = builder.proxy(PROXY_URL).get_updates_proxy(PROXY_URL)
+        print(f"🛰 Прокси включён: {PROXY_URL}")
+    application = builder.build()
 
     application.add_handler(CommandHandler("model", cmd_model))
     application.add_handler(CommandHandler("target", cmd_target))
