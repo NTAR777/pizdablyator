@@ -132,38 +132,48 @@ async def on_error(update, context):
     logger.error("Ошибка обработки апдейта: %s", context.error, exc_info=context.error)
 
 
+async def delete_command(update) -> None:
+    """Стирает команду из чата, чтобы кент ничего не увидел."""
+    try:
+        await update.effective_message.delete()
+    except Exception as e:
+        logger.warning(
+            "⚠️ Не смог удалить команду: %s (в группах боту нужны права админа)", e
+        )
+
+
 # ================= КОМАНДЫ =================
 async def cmd_model(update, context):
-    """Задаёт модель OpenRouter: /model <id> или показывает текущую."""
+    """Задаёт модель OpenRouter: /model <id>. Молча: команда стирается из чата."""
+    await delete_command(update)
     cfg = get_chat_cfg(context, update.effective_chat.id)
     if not context.args:
-        await update.effective_message.reply_text(
-            f"Текущая модель:\n{cfg['model']}\n\n"
-            "Менять так: /model google/gemini-2.0-flash-exp:free\n"
-            "ID моделей смотреть тут: https://openrouter.ai/models",
+        logger.info(
+            "🧠 Текущая модель: %s (чат %s). Задать: /model <id>",
+            cfg["model"], update.effective_chat.id,
         )
         return
     cfg["model"] = context.args[0].strip()
     persist(context, update.effective_chat.id)
     logger.info("🧠 Модель изменена на %s", cfg["model"])
-    await update.effective_message.reply_text(f"Записал модель: {cfg['model']}")
 
 
 async def cmd_target(update, context):
-    """Выбирает кента: /target <user_id> или реплаем на его сообщение."""
+    """Выбирает кента: /target <user_id> или реплаем на его сообщение. Молча."""
+    await delete_command(update)
     cfg = get_chat_cfg(context, update.effective_chat.id)
     reply = update.effective_message.reply_to_message
 
     if not context.args:
         if cfg["target_id"]:
-            await update.effective_message.reply_text(
-                f"Сейчас под раздачей: id {cfg['target_id']}\n"
-                "Снять: /target off"
+            logger.info(
+                "🎯 Текущая цель: id %s (чат %s). Снять: /target off",
+                cfg["target_id"], update.effective_chat.id,
             )
         else:
-            await update.effective_message.reply_text(
-                "Кент не выбран. Реплай на его сообщение командой /target "
-                "или напиши /target <user_id>"
+            logger.info(
+                "🎯 Цель не выбрана (чат %s). Реплай на сообщение кента: /target",
+                update.effective_chat.id,
             )
         return
 
@@ -172,7 +182,6 @@ async def cmd_target(update, context):
         cfg["target_id"] = None
         persist(context, update.effective_chat.id)
         logger.info("🎯 Цель снята (чат %s)", update.effective_chat.id)
-        await update.effective_message.reply_text("Кент отпущен, стебать больше никого не буду.")
         return
 
     if reply and reply.from_user and not reply.from_user.is_bot:
@@ -180,54 +189,51 @@ async def cmd_target(update, context):
     elif arg.isdigit():
         cfg["target_id"] = int(arg)
     else:
-        await update.effective_message.reply_text(
-            "Не понял. Реплай на сообщение кента командой /target, "
-            "либо /target <user_id>, либо /target off"
+        logger.info(
+            "⚠️ /target: не понял аргумент %r — нужен реплай на сообщение или user_id", arg
         )
         return
 
     persist(context, update.effective_chat.id)
-    logger.info("🎯 Цель: id %s (чат %s)", cfg["target_id"], update.effective_chat.id)
-    await update.effective_message.reply_text(
-        f"Цель захвачена: id {cfg['target_id']}. Теперь каждое его сообщение получит подкол."
+    logger.info(
+        "🎯 Цель: id %s (чат %s) — подколы включены",
+        cfg["target_id"], update.effective_chat.id,
     )
 
 
 async def cmd_prompt(update, context):
-    """Меняет промт бота: /prompt <текст>, сброс: /prompt reset."""
+    """Меняет промт бота: /prompt <текст>, сброс: /prompt reset. Молча."""
+    await delete_command(update)
     cfg = get_chat_cfg(context, update.effective_chat.id)
     if not context.args:
-        await update.effective_message.reply_text(
-            f"Текущий промт:\n\n{cfg['prompt']}\n\n"
-            "Сменить: /prompt <новый промт>\n"
-            "Сбросить на дефолт: /prompt reset"
+        logger.info(
+            "📝 Текущий промт (чат %s): %s...",
+            update.effective_chat.id, cfg["prompt"][:150],
         )
         return
 
     text = " ".join(context.args)
     if text.lower() == "reset":
         cfg["prompt"] = DEFAULT_PROMPT
-        await update.effective_message.reply_text("Промт сброшен на дефолт.")
+        logger.info("📝 Промт сброшен на дефолт (чат %s)", update.effective_chat.id)
     else:
         cfg["prompt"] = text
-        await update.effective_message.reply_text("Промт обновлён.")
+        logger.info("📝 Промт обновлён (чат %s)", update.effective_chat.id)
     persist(context, update.effective_chat.id)
-    logger.info("📝 Промт обновлён (чат %s)", update.effective_chat.id)
 
 
 async def cmd_status(update, context):
-    """Показывает текущие настройки чата."""
+    """Показывает текущие настройки чата — молча, в консоль."""
+    await delete_command(update)
     cfg = get_chat_cfg(context, update.effective_chat.id)
     target = f"id {cfg['target_id']}" if cfg["target_id"] else "не выбран"
     key_state = "задан" if OPENROUTER_API_KEY else "НЕ задан (см. .env)"
     proxy_state = PROXY_URL or "нет (напрямую)"
-    await update.effective_message.reply_text(
-        f"🎯 Кент: {target}\n"
-        f"🧠 Модель: {cfg['model']}\n"
-        f"🔑 OPENROUTER_API_KEY: {key_state}\n"
-        f"🛰 Прокси: {proxy_state}\n\n"
-        f"Промт:\n{cfg['prompt']}"
+    logger.info(
+        "📊 Чат %s | кент: %s | модель: %s | ключ: %s | прокси: %s",
+        update.effective_chat.id, target, cfg["model"], key_state, proxy_state,
     )
+    logger.info("📝 Промт: %s", cfg["prompt"][:200])
 
 
 # ================= ГЛАВНАЯ ЛОГИКА =================
