@@ -30,9 +30,11 @@ from telegram.ext import (
 
 load_dotenv()
 
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    level=logging.INFO,
+    level=LOG_LEVEL,
 )
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("pizdablyator")
@@ -87,8 +89,9 @@ def get_chat_cfg(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> dict:
     return entry
 
 
-def persist(context: ContextTypes.DEFAULT_TYPE) -> None:
+def persist(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
     save_config(context.bot_data["config"])
+    logger.info("💾 Настройки сохранены (чат %s)", chat_id)
 
 
 # ================= OPENROUTER =================
@@ -141,7 +144,8 @@ async def cmd_model(update, context):
         )
         return
     cfg["model"] = context.args[0].strip()
-    persist(context)
+    persist(context, update.effective_chat.id)
+    logger.info("🧠 Модель изменена на %s", cfg["model"])
     await update.effective_message.reply_text(f"Записал модель: {cfg['model']}")
 
 
@@ -166,7 +170,8 @@ async def cmd_target(update, context):
     arg = context.args[0].lower()
     if arg in ("off", "выкл", "стоп"):
         cfg["target_id"] = None
-        persist(context)
+        persist(context, update.effective_chat.id)
+        logger.info("🎯 Цель снята (чат %s)", update.effective_chat.id)
         await update.effective_message.reply_text("Кент отпущен, стебать больше никого не буду.")
         return
 
@@ -181,7 +186,8 @@ async def cmd_target(update, context):
         )
         return
 
-    persist(context)
+    persist(context, update.effective_chat.id)
+    logger.info("🎯 Цель: id %s (чат %s)", cfg["target_id"], update.effective_chat.id)
     await update.effective_message.reply_text(
         f"Цель захвачена: id {cfg['target_id']}. Теперь каждое его сообщение получит подкол."
     )
@@ -205,7 +211,8 @@ async def cmd_prompt(update, context):
     else:
         cfg["prompt"] = text
         await update.effective_message.reply_text("Промт обновлён.")
-    persist(context)
+    persist(context, update.effective_chat.id)
+    logger.info("📝 Промт обновлён (чат %s)", update.effective_chat.id)
 
 
 async def cmd_status(update, context):
@@ -232,7 +239,16 @@ async def roast_handler(update, context):
     cfg = get_chat_cfg(context, message.chat.id)
 
     if cfg["target_id"] is None or message.from_user.id != cfg["target_id"]:
+        logger.debug(
+            "🙈 Игнор: %s (id %s), цель %s",
+            message.from_user.first_name,
+            message.from_user.id,
+            cfg["target_id"],
+        )
         return  # это не кент, игнорим
+
+    user_name = message.from_user.first_name or "Кент"
+    logger.info("📨 Кент %s: %s", user_name, message.text[:200])
 
     if not OPENROUTER_API_KEY:
         await message.reply_text(
@@ -243,25 +259,26 @@ async def roast_handler(update, context):
     await context.bot.send_chat_action(
         chat_id=message.chat.id, action=ChatAction.TYPING
     )
-
-    user_name = message.from_user.first_name or "Кент"
+    logger.info("🧠 Спрашиваю %s...", cfg["model"])
     try:
         answer = await ask_openrouter(
             cfg["model"], cfg["prompt"], user_name, message.text
         )
     except httpx.HTTPStatusError as e:
-        logger.error("OpenRouter HTTP %s: %s", e.response.status_code, e)
+        logger.error("❌ OpenRouter HTTP %s: %s", e.response.status_code, e)
         await message.reply_text(error_hint(e.response.status_code))
         return
     except (httpx.RequestError, KeyError, IndexError, TypeError) as e:
-        logger.error("Ошибка запроса к OpenRouter: %s", e)
+        logger.error("❌ Запрос к OpenRouter не прошёл: %s", e)
         await message.reply_text("OpenRouter не ответил. Хуй знает почему, попробуй ещё.")
         return
 
+    logger.info("💬 Ответ: %s", answer[:200].replace("\n", " "))
     if len(answer) > 4000:
         answer = answer[:4000] + "…"
 
     await message.reply_text(answer, reply_to_message_id=message.message_id)
+    logger.info("✅ Ответ отправлен кенту")
 
 
 # ================= ЗАПУСК =================
