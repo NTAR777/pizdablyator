@@ -258,19 +258,35 @@ async def roast_handler(update, context):
 
 
 # ================= ЗАПУСК =================
+async def post_init(application):
+    """Срабатывает после подключения к Telegram — значит бот реально жив."""
+    me = await application.bot.get_me()
+    print(f"✅ Бот @{me.username} подключён к Telegram и слушает сообщения", flush=True)
+    print("   (чтобы остановить: Ctrl+C)", flush=True)
+
+
+async def post_shutdown(application):
+    print("🛑 Бот остановлен", flush=True)
+
+
 def main():
     if not BOT_TOKEN:
-        print("❌ BOT_TOKEN не найден! Добавь в .env: BOT_TOKEN=твой_токен")
+        print("❌ BOT_TOKEN не найден! Добавь в .env: BOT_TOKEN=твой_токен", flush=True)
         return
     if not OPENROUTER_API_KEY:
-        print("⚠️  OPENROUTER_API_KEY не задан — рофлов не будет.")
+        print("⚠️  OPENROUTER_API_KEY не задан — рофлов не будет.", flush=True)
         print("   Добавь в .env: OPENROUTER_API_KEY=sk-or-v1-...")
 
-    builder = Application.builder().token(BOT_TOKEN)
+    builder = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
+    )
     if PROXY_URL:
         # Прокси для Telegram API: и для getUpdates, и для обычных запросов
         builder = builder.proxy(PROXY_URL).get_updates_proxy(PROXY_URL)
-        print(f"🛰 Прокси включён: {PROXY_URL}")
+        print(f"🛰 Прокси включён: {PROXY_URL}", flush=True)
     application = builder.build()
 
     application.add_handler(CommandHandler("model", cmd_model))
@@ -281,9 +297,10 @@ def main():
         MessageHandler(filters.TEXT & ~filters.COMMAND, roast_handler)
     )
 
-    print("🐷 Пиздаблятор 2.0 готов стебать кента")
+    print("🐷 Пиздаблятор 2.0 готов стебать кента", flush=True)
     print("Команды: /target — выбрать кента, /model — модель OpenRouter,")
     print("         /prompt — стиль стёба, /status — что настроено")
+    print("Подключаюсь к Telegram...", flush=True)
     application.run_polling()
 
 
