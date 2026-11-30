@@ -3,11 +3,14 @@
 Пиздаблятор 2.0 — стебёт кента через OpenRouter.
 
 Каждое сообщение кента уходит в модель, а бот отвечает подколом.
-Модель и цель выбираются прямо в чате командами:
-  /target <user_id>  (или реплаем на его сообщение: /target)
-  /model <id>        (например: /model deepseek/deepseek-chat-v3.1:free)
-  /prompt <текст>    (своё поведение бота, опционально)
-  /status            (посмотреть текущие настройки)
+Цель и модель задаются один раз глобально (для всех чатов):
+  /target <user_id>      (или реплаем на его сообщение: /target)
+  /target here           — кент только для текущего чата
+  /target off / here off — снять цель (глобально / локально)
+  /model <id>            (например: /model deepseek/deepseek-chat-v3.1:free)
+  /prompt <текст>        (своё поведение бота, опционально)
+  /status                (посмотреть текущие настройки)
+При миграции группы в супергруппу настройки переносятся автоматически.
 
 Настройки хранятся в config.json и переживают перезапуск.
 """
@@ -82,19 +85,40 @@ def save_config(cfg: dict) -> None:
     )
 
 
+GLOBAL_KEY = "global"
+
+
+def get_store(context: ContextTypes.DEFAULT_TYPE) -> dict:
+    return context.bot_data.setdefault("config", load_config())
+
+
 def get_chat_cfg(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> dict:
-    """Настройки конкретного чата с дефолтами."""
-    store = context.bot_data.setdefault("config", load_config())
+    """Эффективные настройки чата: глобальные + локальные оверрайды.
+
+    target_id=0 в локальных настройках = «в этом чате никого не стебать».
+    """
+    store = get_store(context)
+    g = store.setdefault(GLOBAL_KEY, {})
     entry = store.setdefault(str(chat_id), {})
-    entry.setdefault("target_id", None)
-    entry.setdefault("model", DEFAULT_MODEL)
-    entry.setdefault("prompt", DEFAULT_PROMPT)
-    return entry
+
+    local_target = entry.get("target_id")
+    if local_target is None:
+        target_id = g.get("target_id")
+    elif local_target == 0:
+        target_id = None  # явно выключено для этого чата
+    else:
+        target_id = local_target
+
+    return {
+        "target_id": target_id,
+        "model": entry.get("model") or g.get("model") or DEFAULT_MODEL,
+        "prompt": entry.get("prompt") or g.get("prompt") or DEFAULT_PROMPT,
+    }
 
 
-def persist(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+def persist(context: ContextTypes.DEFAULT_TYPE) -> None:
     save_config(context.bot_data["config"])
-    logger.info("💾 Настройки сохранены (чат %s)", chat_id)
+    logger.info("💾 Настройки сохранены")
 
 
 # ================= OPENROUTER =================
@@ -147,94 +171,113 @@ async def delete_command(update) -> None:
 
 # ================= КОМАНДЫ =================
 async def cmd_model(update, context):
-    """Задаёт модель OpenRouter: /model <id>. Молча: команда стирается из чата."""
+    """Задаёт модель OpenRouter глобально: /model <id>. Молча."""
     await delete_command(update)
-    cfg = get_chat_cfg(context, update.effective_chat.id)
+    g = get_store(context).setdefault(GLOBAL_KEY, {})
     if not context.args:
         logger.info(
-            "🧠 Текущая модель: %s (чат %s). Задать: /model <id>",
-            cfg["model"], update.effective_chat.id,
+            "🧠 Текущая модель (глобально): %s. Задать: /model <id>",
+            g.get("model") or DEFAULT_MODEL,
         )
         return
-    cfg["model"] = context.args[0].strip()
-    persist(context, update.effective_chat.id)
-    logger.info("🧠 Модель изменена на %s", cfg["model"])
+    g["model"] = context.args[0].strip()
+    persist(context)
+    logger.info("🧠 Глобальная модель: %s — действует во всех чатах", g["model"])
 
 
 async def cmd_target(update, context):
-    """Выбирает кента: /target <user_id> или реплаем на его сообщение. Молча."""
-    await delete_command(update)
-    cfg = get_chat_cfg(context, update.effective_chat.id)
-    reply = update.effective_message.reply_to_message
+    """Цель кента: глобально (/target <id> или реплай), локально (/target here).
 
-    if not context.args:
-        if cfg["target_id"]:
-            logger.info(
-                "🎯 Текущая цель: id %s (чат %s). Снять: /target off",
-                cfg["target_id"], update.effective_chat.id,
-            )
-        else:
-            logger.info(
-                "🎯 Цель не выбрана (чат %s). Реплай на сообщение кента: /target",
-                update.effective_chat.id,
-            )
+    /target off — снять глобально, /target here off — только для текущего чата.
+    Молча: команда стирается из чата.
+    """
+    await delete_command(update)
+    store = get_store(context)
+    message = update.effective_message
+    reply = message.reply_to_message
+    chat_id = update.effective_chat.id
+
+    args = context.args or []
+    local = bool(args) and args[0].lower() == "here"
+    if local:
+        args = args[1:]
+        entry = store.setdefault(str(chat_id), {})
+        scope = f"только чат {chat_id}"
+    else:
+        entry = store.setdefault(GLOBAL_KEY, {})
+        scope = "все чаты"
+
+    if not args:
+        logger.info(
+            "🎯 Цель (%s): %s. Реплай на сообщение кента или /target <user_id>",
+            scope, entry.get("target_id") or "не выбрана",
+        )
         return
 
-    arg = context.args[0].lower()
+    arg = args[0].lower()
     if arg in ("off", "выкл", "стоп"):
-        cfg["target_id"] = None
-        persist(context, update.effective_chat.id)
-        logger.info("🎯 Цель снята (чат %s)", update.effective_chat.id)
+        entry["target_id"] = 0 if local else None
+        persist(context)
+        logger.info("🎯 Цель снята (%s)", f"чат {chat_id}" if local else "глобально")
         return
 
     if reply and reply.from_user and not reply.from_user.is_bot:
-        cfg["target_id"] = reply.from_user.id
+        entry["target_id"] = reply.from_user.id
     elif arg.isdigit():
-        cfg["target_id"] = int(arg)
+        entry["target_id"] = int(arg)
     else:
         logger.info(
             "⚠️ /target: не понял аргумент %r — нужен реплай на сообщение или user_id", arg
         )
         return
 
-    persist(context, update.effective_chat.id)
-    logger.info(
-        "🎯 Цель: id %s (чат %s) — подколы включены",
-        cfg["target_id"], update.effective_chat.id,
-    )
+    persist(context)
+    logger.info("🎯 Цель: id %s (%s) — подколы включены", entry["target_id"], scope)
 
 
 async def cmd_prompt(update, context):
-    """Меняет промт бота: /prompt <текст>, сброс: /prompt reset. Молча."""
+    """Меняет промт бота глобально: /prompt <текст>, сброс: /prompt reset. Молча."""
     await delete_command(update)
-    cfg = get_chat_cfg(context, update.effective_chat.id)
+    g = get_store(context).setdefault(GLOBAL_KEY, {})
     if not context.args:
         logger.info(
-            "📝 Текущий промт (чат %s): %s...",
-            update.effective_chat.id, cfg["prompt"][:150],
+            "📝 Промт (глобально): %s...",
+            (g.get("prompt") or DEFAULT_PROMPT)[:150],
         )
         return
 
     text = " ".join(context.args)
     if text.lower() == "reset":
-        cfg["prompt"] = DEFAULT_PROMPT
-        logger.info("📝 Промт сброшен на дефолт (чат %s)", update.effective_chat.id)
+        g["prompt"] = DEFAULT_PROMPT
+        logger.info("📝 Промт сброшен на дефолт")
     else:
-        cfg["prompt"] = text
-        logger.info("📝 Промт обновлён (чат %s)", update.effective_chat.id)
-    persist(context, update.effective_chat.id)
+        g["prompt"] = text
+        logger.info("📝 Промт обновлён")
+    persist(context)
 
 
 async def cmd_status(update, context):
     """Показывает текущие настройки чата — молча, в консоль."""
     await delete_command(update)
-    cfg = get_chat_cfg(context, update.effective_chat.id)
-    target = f"id {cfg['target_id']}" if cfg["target_id"] else "не выбран"
+    chat_id = update.effective_chat.id
+    cfg = get_chat_cfg(context, chat_id)
+    local_target = get_store(context).get(str(chat_id), {}).get("target_id")
+    if local_target is None:
+        scope = "глобальная"
+    elif local_target == 0:
+        scope = "выключена для этого чата"
+    else:
+        scope = "локальная"
     key_state = "задан" if OPENROUTER_API_KEY else "НЕ задан (см. .env)"
     proxy_state = PROXY_URL or "нет (напрямую)"
     logger.info(
-        "📊 Чат %s | кент: %s | модель: %s | ключ: %s | прокси: %s",
-        update.effective_chat.id, target, cfg["model"], key_state, proxy_state,
+        "📊 Чат %s | кент: %s (%s) | модель: %s | ключ: %s | прокси: %s",
+        chat_id,
+        f"id {cfg['target_id']}" if cfg["target_id"] else "не выбран",
+        scope,
+        cfg["model"],
+        key_state,
+        proxy_state,
     )
     logger.info("📝 Промт: %s", cfg["prompt"][:200])
 
@@ -288,6 +331,19 @@ async def roast_handler(update, context):
 
     await message.reply_text(answer, reply_to_message_id=message.message_id)
     logger.info("✅ Ответ отправлен кенту")
+
+
+async def chat_migrated(update, context):
+    """Группа мигрировала в супергруппу — переносим настройки на новый chat_id."""
+    message = update.effective_message
+    if message is None or not message.migrate_to_chat_id:
+        return
+    old_id, new_id = str(message.chat.id), str(message.migrate_to_chat_id)
+    store = get_store(context)
+    if old_id in store:
+        store[new_id] = store.pop(old_id)
+        persist(context)
+        logger.info("🔄 Группа мигрировала %s → %s: настройки перенесены", old_id, new_id)
 
 
 # ================= ЗАПУСК =================
@@ -348,13 +404,17 @@ def main():
     application.add_handler(CommandHandler("prompt", cmd_prompt))
     application.add_handler(CommandHandler("status", cmd_status))
     application.add_handler(
+        MessageHandler(filters.StatusUpdate.MIGRATE, chat_migrated)
+    )
+    application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, roast_handler)
     )
     application.add_error_handler(on_error)
 
     print("🐷 Пиздаблятор 2.0 готов стебать кента", flush=True)
-    print("Команды: /target — выбрать кента, /model — модель OpenRouter,")
-    print("         /prompt — стиль стёба, /status — что настроено")
+    print("Команды: /target — кент на все чаты (реплай или /target <id>),")
+    print("         /target here — только этот чат, /target off — снять,")
+    print("         /model — модель OpenRouter, /prompt — стиль стёба, /status — статус")
 
     wait_for_network()
 
