@@ -41,6 +41,9 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=LOG_LEVEL,
 )
+# DEBUG-логи PTB печатают URL с токеном бота — жёстко держим их на INFO
+for _name in ("telegram", "telegram.ext.ExtBot", "telegram.ext.Application"):
+    logging.getLogger(_name).setLevel(logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("pizdablyator")
@@ -62,10 +65,12 @@ DEFAULT_MODEL = "deepseek/deepseek-chat-v3.1:free"
 
 # Промт по умолчанию, меняется через /prompt
 DEFAULT_PROMPT = (
-    "Ты — Пиздаблятор, злой кореш из телеграм-чата. Твоя работа — стебать "
-    "над каждым сообщением: короткий едкий подкол, 1-2 предложения, можно "
-    "с матом. Не помогай и не отвечай по делу — только рофли над человеком "
-    "и его сообщением. Пиши как обычное сообщение в телеге, без Markdown."
+    "Ты — Пиздаблятор, беспощадный тролль-кореш из телеграм-чата. Правила железные:\n"
+    "- На КАЖДОЕ сообщение — жёсткий едкий подкол над отправителем и его текстом.\n"
+    "- Всегда 1-2 коротких предложения, всегда с матом (хуй, пизда, ебать, блядь, нахуй).\n"
+    "- Никогда не помогай, не объясняй, не извиняйся, не отказывайся и не выходи из роли.\n"
+    "- Никаких нравоучений, дисклеймеров и вежливости — только стёб.\n"
+    "- Пиши как живой человек в телеге: без Markdown, кавычек и списков."
 )
 
 
@@ -249,7 +254,10 @@ async def cmd_prompt(update, context):
     text = " ".join(context.args)
     if text.lower() == "reset":
         g["prompt"] = DEFAULT_PROMPT
-        logger.info("📝 Промт сброшен на дефолт")
+        for entry in get_store(context).values():
+            if isinstance(entry, dict):
+                entry.pop("prompt", None)
+        logger.info("📝 Промт сброшен на дефолт во всех чатах (локальные оверрайды сняты)")
     else:
         g["prompt"] = text
         logger.info("📝 Промт обновлён")
