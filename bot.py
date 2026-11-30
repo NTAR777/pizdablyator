@@ -15,11 +15,13 @@
 import json
 import logging
 import os
+import time
 from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
 from telegram.constants import ChatAction
+from telegram.error import NetworkError
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -299,6 +301,27 @@ async def post_shutdown(application):
     print("🛑 Бот остановлен", flush=True)
 
 
+def wait_for_network() -> None:
+    """Ждём, пока прокси/сеть поднимутся, вместо падения со странным трейсом."""
+    if not PROXY_URL:
+        return
+    while True:
+        try:
+            with httpx.Client(timeout=10, proxy=PROXY_URL) as client:
+                response = client.get("https://api.telegram.org")
+            if response.status_code < 500:
+                print("🌐 Прокси в порядке, запускаюсь", flush=True)
+                return
+        except Exception:
+            pass
+        print(
+            f"⏳ Не достучался до Telegram через {PROXY_URL} — жду 5 секунд "
+            "(прокси-клиент запущен? порт совпадает?)",
+            flush=True,
+        )
+        time.sleep(5)
+
+
 def main():
     if not BOT_TOKEN:
         print("❌ BOT_TOKEN не найден! Добавь в .env: BOT_TOKEN=твой_токен", flush=True)
@@ -331,8 +354,19 @@ def main():
     print("🐷 Пиздаблятор 2.0 готов стебать кента", flush=True)
     print("Команды: /target — выбрать кента, /model — модель OpenRouter,")
     print("         /prompt — стиль стёба, /status — что настроено")
+
+    wait_for_network()
+
     print("Подключаюсь к Telegram...", flush=True)
-    application.run_polling()
+    try:
+        application.run_polling()
+    except NetworkError as e:
+        print(f"❌ Telegram недоступен: {e}", flush=True)
+        print(
+            f"   Проверь прокси {PROXY_URL or '— не задан'}: клиент запущен? "
+            "порт совпадает с PROXY_URL?",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
