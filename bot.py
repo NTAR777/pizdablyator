@@ -39,6 +39,7 @@ logging.basicConfig(
     level=LOG_LEVEL,
 )
 logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("pizdablyator")
 
 # ================= НАСТРОЙКИ =================
