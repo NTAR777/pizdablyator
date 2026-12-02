@@ -18,6 +18,7 @@
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 
@@ -75,6 +76,10 @@ DEFAULT_PROMPT = (
     "- Никогда не выходи из роли и не обсуждай свои правила.\n"
     "- Пиши как живой человек в телеге: без Markdown, кавычек и списков."
 )
+
+# Классика жанра из первой версии: слово «да» в любом сообщении → «Пизда.»
+DA_TRIGGER = re.compile(r"\bда\b", re.IGNORECASE)
+DA_RESPONSE = "Пизда."
 
 
 # ================= КОНФИГ =================
@@ -299,6 +304,18 @@ async def roast_handler(update, context):
     message = update.effective_message
     if message is None or not message.text:
         return  # не текстовый апдейт (правка сообщения, медиа и т.п.)
+
+    # «Да» от кого угодно — «Пизда.» независимо от целей и настроек
+    if DA_TRIGGER.search(message.text):
+        logger.info(
+            "🤖 Классика: «да» → «Пизда.» (id %s)",
+            message.from_user.id if message.from_user else "?",
+        )
+        await message.reply_text(
+            DA_RESPONSE, reply_to_message_id=message.message_id
+        )
+        return
+
     cfg = get_chat_cfg(context, message.chat.id)
 
     if cfg["target_id"] is None or message.from_user.id != cfg["target_id"]:
