@@ -58,6 +58,25 @@ ID моделей смотрите на https://openrouter.ai/models (для б�
 оверрайды чатов. При миграции группы в супергруппу (смена chat_id) настройки
 переносятся автоматически.
 
+## Запуск в Docker (бот + прокси в контейнерах)
+
+Архитектура: контейнер `proxy` (sing-box) с локальным SOCKS/HTTP на `127.0.0.1:2080`
+и контейнер `bot`, подключённый к его сети (`network_mode: service:proxy`) —
+поэтому в `.env` работает та же строка `PROXY_URL=socks5://127.0.0.1:2080`.
+
+1. Положи конфиг прокси в `sing-box/config.json` (шаблон с заглушками —
+   `sing-box/config.example.json`). Из экспорта Throne/Nekoray нужен блок
+   `outbounds` с узлом; TUN-режим и `dns-in` в контейнере не нужны и выпилены.
+2. `.env` (рядом с compose): `BOT_TOKEN`, `OPENROUTER_API_KEY`,
+   `PROXY_URL=socks5://127.0.0.1:2080`. В образ токены не попадают —
+   `.dockerignore` режет `.env`, оно подхватывается через `env_file`.
+3. Старт: `docker compose up -d --build`
+4. Логи: `docker compose logs -f bot` (или `logs -f proxy`)
+5. Стоп: `docker compose down`
+
+Настройки кента (`config.json`) смонтированы внутрь бота — переживают
+пересоздание контейнеров.
+
 ## Если linux arch или просто хотим окружение
 1. Создаём окружение
 ```bash

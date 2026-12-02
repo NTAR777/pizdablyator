@@ -1,0 +1,29 @@
+# Пиздаблятор в Docker: бот + sing-box-прокси.
+#
+# Прокси-контейнер слушает 127.0.0.1:2080 внутри своего namespace,
+# бот подключён через network_mode: "service:proxy" и видит этот порт
+# как свой localhost — поэтому в .env работает прежняя строка:
+#   PROXY_URL=socks5://127.0.0.1:2080
+#
+# Конфиг прокси просто кладётся в sing-box/config.json (в git не попадает).
+# TUN-режим из десктопного конфига в контейнере не нужен — only mixed.
+
+services:
+  proxy:
+    image: ghcr.io/sagernet/sing-box:latest
+    restart: unless-stopped
+    volumes:
+      - ./sing-box/config.json:/etc/sing-box/config.json:ro
+    command: ["run", "-c", "/etc/sing-box/config.json"]
+
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    user: "1000:1000"
+    network_mode: "service:proxy"
+    depends_on:
+      - proxy
+    volumes:
+      # Настройки кента/модели/промта переживают пересоздание контейнера
+      - ./config.json:/app/config.json
