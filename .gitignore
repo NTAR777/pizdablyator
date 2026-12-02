@@ -83,5 +83,8 @@ logs/
 # Настройки бота (ID кента и конфиги — не для GitHub)
 config.json
 
+# sing-box конфиг прокси (узел и ключи — не для GitHub)
+sing-box/config.json
+
 # Локальный мусор
 .git.stub/

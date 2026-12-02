@@ -1,0 +1,11 @@
+# В образ не должно попасть ничего лишнего — особенно токены
+.git
+.git.stub
+venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+config.json
+sing-box/
+README.md
