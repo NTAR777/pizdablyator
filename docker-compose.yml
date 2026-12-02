@@ -13,7 +13,9 @@ services:
     image: ghcr.io/sagernet/sing-box:latest
     restart: unless-stopped
     volumes:
-      - ./sing-box/config.json:/etc/sing-box/config.json:ro
+      # Монтируем ВСЮ папку sing-box (она в git): если config.json ещё не
+      # создан — Docker не материализует фантомную директорию на месте файла
+      - ./sing-box:/etc/sing-box:ro
     command: ["run", "-c", "/etc/sing-box/config.json"]
 
   bot:
