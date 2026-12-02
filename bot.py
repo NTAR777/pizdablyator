@@ -59,7 +59,8 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 PROXY_URL = os.getenv("PROXY_URL")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-CONFIG_FILE = Path("config.json")
+# Где хранить настройки. В Docker задаётся CONFIG_PATH=/app/data/config.json
+CONFIG_FILE = Path(os.getenv("CONFIG_PATH", "config.json"))
 
 # Модель по умолчанию (бесплатная), меняется через /model
 DEFAULT_MODEL = "deepseek/deepseek-chat-v3.1:free"
